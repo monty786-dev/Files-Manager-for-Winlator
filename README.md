@@ -68,6 +68,19 @@ Use *Create shortcut* in the app to put a launcher on the Wine desktop.
 - Double-click blank space = up one folder (on/off); adjustable blank drag-select area (Settings).
 - 7-Zip / WinRAR auto-detected (x86 and x64 installs, registry, Program Files, next to the app).
 
+## Latest batch: progress, `.fmb`, icons, speed
+- **Progress bar + notification**: copy, cut/paste, delete, compress, extract, Winlator backup/restore, game-save backup/restore and app backup show a progress panel with percentage, current item and a Cancel button. When finished the window flashes and beeps; every error (locked file, no access, damaged archive) is collected and listed in one report at the end. Closing the app while an operation runs asks first.
+- **App backup is now `.fmb`** (Settings > Backup). It stores settings, custom icons, fonts, button icons, game icons, shortcut icons and desktop shortcuts. Double-clicking a `.fmb` opens the Restore / Backup-again window.
+- **`.wcb` containers use maximum compression** (own deflate, level "max"); new `.zip` files can use it too (Settings > Archives > "Maximum compression"). Slower to create, smaller to store.
+- **Faster folder entry**: the folder opens first, thumbnails and app icons load afterwards in small time slices. Switch with Settings > Preview > "Load icons after entering the folder" (on by default).
+- **`.exe` and unsupported types**: the preview pane shows only the big icon and properties (no content sniffing).
+- **Settings > Icons**: change the icon of a file extension (all files of that type), change all folder icons, create a desktop shortcut - the same custom-icon mechanism as before.
+- **Edit-on-screen mode**: drag to move/resize; a properties panel edits x, y, width, height, show/hide and colour; arrow keys nudge the selected element (Shift = 10 px); Auto-adapt keeps elements inside the window.
+- **Look**: accent headings and frame on dialogs, progress panel, cleaner properties panel.
+- **Robustness**: depth guard on folder trees, cancel checks in every long loop, errors reported instead of silently skipped, same-drive moves use a plain rename.
+
+Limits of this batch: game-save and `.fmb` operations run on the main thread, so their progress bar updates but the Cancel button cannot be clicked. The ZIP64 data-descriptor handling is simplified. The code was only syntax-checked with stub headers, never built or run on real MinGW, Windows, Wine or Winlator.
+
 ## Optional helpers
 - RAR, 7z, bz2, xz etc.: place `7z.exe` (7-Zip) next to the app or install it. Creating RAR needs `rar.exe`.
 - ZIP, TAR, TAR.GZ, GZ, ISO extract and ZIP/TAR/TGZ compress are built in.
