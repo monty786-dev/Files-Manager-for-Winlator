@@ -1,8 +1,12 @@
 name: Build WinShellFM
 
+# Builds WinShellFM_x86.exe and WinShellFM_x64.exe with MinGW-w64 and checks them.
+# Runs on every push (any branch), every pull request, every tag and by hand
+# (Actions tab > Build WinShellFM > Run workflow).
+
 on:
   push:
-    branches: [main, master]
+    branches: ['**']
     tags: ['v*']
   pull_request:
   workflow_dispatch:
@@ -13,48 +17,114 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-24.04
+    timeout-minutes: 40
     steps:
       - name: Check out the code
         uses: actions/checkout@v4
+
+      - name: Find the source files
+        shell: bash
+        run: |
+          SRC=$(find . -type f -name winshell_fm.c -not -path './.git/*' | head -n 1)
+          if [ -z "$SRC" ]; then
+            echo "::error::winshell_fm.c was not found in this repository. Upload winshell_fm.c, app.rc and app.ico (see README, 'GitHub build')."
+            echo "Files in the repository:"; find . -not -path './.git/*' -type f | head -n 100
+            exit 1
+          fi
+          DIR=$(dirname "$SRC")
+          echo "Source folder: $DIR"
+          echo "BUILD_DIR=$DIR" >> "$GITHUB_ENV"
+          ls -l "$DIR"
+          if [ ! -f "$DIR/app.rc" ] || [ ! -f "$DIR/app.ico" ]; then
+            echo "::warning::app.rc / app.ico not found next to winshell_fm.c - the exe will be built without its icon."
+          fi
 
       - name: Install MinGW-w64 cross compilers
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends gcc-mingw-w64-i686 gcc-mingw-w64-x86-64 binutils-mingw-w64-i686 binutils-mingw-w64-x86-64
           i686-w64-mingw32-gcc --version | head -n 1
+          x86_64-w64-mingw32-gcc --version | head -n 1
 
-      - name: Compile the icon resource
+      - name: Build x86 and x64 programs
         shell: bash
         run: |
-          i686-w64-mingw32-windres app.rc -O coff -o app_x86.o
-          x86_64-w64-mingw32-windres app.rc -O coff -o app_x64.o
+          set -u -o pipefail
+          cd "$BUILD_DIR"
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          OUTDIR="$GITHUB_WORKSPACE/out"
+          FLAGS="-std=gnu11 -w -Wno-error=incompatible-pointer-types -Wno-error=int-conversion -Wno-error=implicit-function-declaration -municode -mwindows"
+          LIBS="-lgdi32 -luser32 -lshell32 -lcomdlg32 -lcomctl32 -lole32 -luuid -lshlwapi -ladvapi32 -lmsimg32 -lwinmm"
 
-      - name: Build 32-bit (x86) - works in every Winlator container
+          build() {  # $1 = compiler prefix, $2 = x86|x64
+            P="$1"; A="$2"; LOG="$OUTDIR/build_$A.log"; EXE="$OUTDIR/WinShellFM_$A.exe"
+            : > "$LOG"
+            RES=""
+            if [ -f app.rc ] && [ -f app.ico ]; then
+              if "$P-windres" app.rc -O coff -o "app_$A.o" 2>&1 | tee -a "$LOG" && [ -s "app_$A.o" ]; then
+                RES="app_$A.o"
+              else
+                echo "::warning::$A: icon resource failed to compile, building without icon" | tee -a "$LOG"
+              fi
+            fi
+            # 1) normal build   2) -O1 (in case the optimiser trips)   3) -O0   4) dynamic runtime as a last resort
+            for TRY in "-O2 -static" "-O1 -static" "-O0 -static" "-O1"; do
+              echo "=== $A: $P-gcc $TRY ===" | tee -a "$LOG"
+              rm -f "$EXE"
+              if "$P-gcc" $TRY -s $FLAGS winshell_fm.c $RES -o "$EXE" $LIBS 2>&1 | tee -a "$LOG" && [ -s "$EXE" ]; then
+                echo "$A: built with '$TRY'" | tee -a "$LOG"
+                return 0
+              fi
+            done
+            echo "::error::$A build failed - see the 'Compiler errors' summary below"
+            return 1
+          }
+
+          RC=0
+          build i686-w64-mingw32 x86 || RC=1
+          build x86_64-w64-mingw32 x64 || RC=1
+          ls -l "$OUTDIR"
+          exit $RC
+
+      - name: Check the programs (type, window subsystem, DLL imports)
         shell: bash
         run: |
-          set -o pipefail
-          i686-w64-mingw32-gcc -O2 -s -std=gnu11 -w \
-            -Wno-error=incompatible-pointer-types -Wno-error=int-conversion \
-            -Wno-error=implicit-function-declaration \
-            -municode -mwindows winshell_fm.c app_x86.o -o WinShellFM_x86.exe \
-            -lgdi32 -luser32 -lshell32 -lcomdlg32 -lcomctl32 -lole32 -luuid -lshlwapi -ladvapi32 -lmsimg32 -lwinmm \
-            -static 2>&1 | tee build_x86.log
+          cd out
+          FAIL=0
+          for A in x86 x64; do
+            EXE="WinShellFM_$A.exe"
+            [ -f "$EXE" ] || { echo "::error::$EXE missing"; FAIL=1; continue; }
+            P=i686-w64-mingw32; [ "$A" = x64 ] && P=x86_64-w64-mingw32
+            echo "---- $EXE ($(stat -c %s "$EXE") bytes)"
+            file "$EXE"
+            "$P-objdump" -p "$EXE" | grep -E "^\s*(Subsystem|Magic)|DLL Name" || true
+            "$P-objdump" -p "$EXE" | grep -q "(Windows GUI)" || { echo "::error::$EXE is not a GUI program"; FAIL=1; }
+            # a correct static build only needs Windows' own DLLs
+            BAD=$("$P-objdump" -p "$EXE" | sed -n 's/.*DLL Name: //p' | grep -viE '^(kernel32|user32|gdi32|shell32|comdlg32|comctl32|ole32|shlwapi|advapi32|msimg32|winmm|msvcrt|api-ms-win-.*|ucrtbase)\.dll$' || true)
+            if [ -n "$BAD" ]; then echo "::error::$EXE needs extra DLLs that Winlator does not have: $BAD"; FAIL=1; fi
+          done
+          exit $FAIL
 
-      - name: Build 64-bit (x64)
+      - name: Start-up test under Wine (x64, 12 seconds)
+        continue-on-error: true
         shell: bash
         run: |
-          set -o pipefail
-          x86_64-w64-mingw32-gcc -O2 -s -std=gnu11 -w \
-            -Wno-error=incompatible-pointer-types -Wno-error=int-conversion \
-            -Wno-error=implicit-function-declaration \
-            -municode -mwindows winshell_fm.c app_x64.o -o WinShellFM_x64.exe \
-            -lgdi32 -luser32 -lshell32 -lcomdlg32 -lcomctl32 -lole32 -luuid -lshlwapi -ladvapi32 -lmsimg32 -lwinmm \
-            -static 2>&1 | tee build_x64.log
-
-      - name: Show the result
-        run: |
-          file WinShellFM_x86.exe WinShellFM_x64.exe
-          ls -l WinShellFM_*.exe
+          sudo apt-get install -y --no-install-recommends wine wine64 xvfb xauth >/dev/null 2>&1 || sudo apt-get install -y --no-install-recommends wine64 xvfb xauth >/dev/null 2>&1 || true
+          WINE=$(command -v wine || command -v wine64 || echo /usr/lib/wine/wine64)
+          export WINEPREFIX="$RUNNER_TEMP/wp" WINEDEBUG="err+all,fixme-all" WINEDLLOVERRIDES="mscoree,mshtml="
+          mkdir -p "$WINEPREFIX" out
+          timeout 90 xvfb-run -a "$WINE" wineboot -i >/dev/null 2>&1 || true
+          set +e
+          timeout 12 xvfb-run -a "$WINE" out/WinShellFM_x64.exe > out/wine_x64.log 2>&1
+          RC=$?
+          set -e
+          {
+            echo '### Start-up test (Wine, x64)'
+            if [ $RC -eq 124 ]; then echo 'WinShellFM_x64.exe started and was still running after 12 s - OK.'
+            else echo "WinShellFM_x64.exe stopped by itself (exit code $RC) - it may have crashed. Last Wine messages:"; echo '```'; tail -n 30 out/wine_x64.log; echo '```'; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "wine exit code: $RC"; tail -n 30 out/wine_x64.log || true
+          exit 0
 
       - name: Put compiler errors on the run summary page
         if: failure()
@@ -62,25 +132,26 @@ jobs:
         run: |
           echo '### Compiler errors' >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
-          (grep -h -m 40 -B1 -A3 "error" build_x86.log build_x64.log 2>/dev/null || echo "no log found") >> "$GITHUB_STEP_SUMMARY"
+          (grep -h -m 60 -B2 -A4 -E "error|undefined reference|cannot find" out/build_x86.log out/build_x64.log 2>/dev/null || echo "no compiler log found - see the first failed step") >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload the program and build logs
+      - name: Upload the programs and logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: WinShellFM
           if-no-files-found: ignore
           path: |
-            WinShellFM_x86.exe
-            WinShellFM_x64.exe
-            build_x86.log
-            build_x64.log
+            out/WinShellFM_x86.exe
+            out/WinShellFM_x64.exe
+            out/build_x86.log
+            out/build_x64.log
+            out/wine_x64.log
 
       - name: Attach to a GitHub Release (only when you push a tag like v1.0)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            WinShellFM_x86.exe
-            WinShellFM_x64.exe
+            out/WinShellFM_x86.exe
+            out/WinShellFM_x64.exe
