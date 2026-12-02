@@ -1,21 +1,34 @@
 # Files (Winlator/Wine 🍷) – native C file manager
 
-Made & developed by Monty · https://github.com/Montydev786/Winlator-Wine-Graphical-Interface-Components-applications
-Support us and give a ⭐ Star.
+Made & developed by Monty · https://github.com/monty786-dev/Winlator-Files-Application
+Support me on GitHub - give a ⭐ Star.
+
+Also by Monty: **DeskMon** - a desktop interface for Winlator & Wine · https://github.com/monty786-dev/Winlator-Wine-Look-changer-Win4Wine-Android-
 
 A native Win32/GDI file manager for Winlator / Wine. One C file, no runtime needed.
 
 ## Build the .exe on GitHub (no PC tools needed)
-1. Create a new GitHub repository.
-2. Upload ALL files from this folder, keeping the structure:
-   `winshell_fm.c`, `app.rc`, `app.ico`, `Makefile`, `.gitignore`, `.github/workflows/build.yml`.
-   (The `.github` folder must be uploaded exactly with that path.)
-3. Open the **Actions** tab → **Build WinShellFM** → **Run workflow** (it also runs on every push).
-4. When it is green, open the run → **Artifacts** → download **WinShellFM**
-   (contains `WinShellFM_x86.exe`, `WinShellFM_x64.exe` and build logs).
-5. If it is red: open the run page, the **Compiler errors** box shows the first errors.
-   Copy them (or `build_x86.log` from the artifact) and send them for a fix.
+1. Create a new GitHub repository (any branch name is fine).
+2. Upload the files so they sit **at the top level of the repository** (not inside an extra folder):
+   `winshell_fm.c`, `app.rc`, `app.ico`, `Makefile`, `.gitignore` and `.github/workflows/build.yml`.
+   - GitHub only runs workflows from `.github/workflows/` at the repository top level. If you upload the
+     whole `winshell-fm` folder, the files end up in `winshell-fm/.github/...` and **nothing is built**.
+   - On a phone the hidden `.github` folder may not show up. Use **Add file > Create new file**, type the
+     name `.github/workflows/build.yml` and paste the content of the `build.yml` that comes next to the zip.
+3. Open the **Actions** tab > **Build WinShellFM** > **Run workflow** (it also runs on every push).
+4. When it is green, open the run > **Artifacts** > download **WinShellFM**
+   (contains `WinShellFM_x86.exe`, `WinShellFM_x64.exe` and the build logs).
+5. If it is red: open the run page. The **Compiler errors** box shows the first errors and the step that failed
+   is marked with a red cross. Copy that text (or `build_x86.log` from the artifact) and send it for a fix.
 6. Release build: push a tag such as `v1.0`; the exes are attached to the Release.
+
+What the workflow does now (Batch 7):
+- finds `winshell_fm.c` wherever it is in the repository and builds there;
+- builds x86 and x64 even if one of them fails, with fallbacks (`-O2`, then `-O1`, `-O0`, then a non-static link;
+  no icon if `app.rc` fails) so you still get an exe;
+- checks each exe: it must be a GUI program and may only use Windows' own DLLs (no `libgcc`/`libwinpthread` DLLs);
+- starts the x64 exe under Wine for 12 s and writes the result (and Wine's error messages) on the run summary
+  page and into `wine_x64.log` in the artifact. This test is informational and never makes the run red.
 
 Local build on Linux: `sudo apt install gcc-mingw-w64 binutils-mingw-w64` then `make`.
 
@@ -115,6 +128,16 @@ Not tested on real Windows / Wine / Winlator (syntax-checked only): the embeddin
 - **Windows icon libraries.** Every "choose an icon" dialog (custom icon, file type icon, all folders, desktop shortcut, game / backup / button icons) accepts a `.dll` or `.icl`; it opens a grid of all icons in the file. Buttons: shell32.dll (Windows 7), imageres.dll (Windows 10), Browse..., **Use this icon** (applies it) and **Save as .ico...** (extract to a file). The chosen icon is extracted as a 256 px .ico with transparency into the settings folder (`icon_lib`). Winlator has no real Windows 7 / 10 DLLs: copy `shell32.dll` (Windows 7) or `imageres.dll` (Windows 10) from `C:\Windows\System32` of a PC into the Files folder (or the settings folder), or browse to your copy.
 
 Not tested on real Windows / Wine (syntax-checked only): the icon library window, icon extraction from shell32 / imageres under Wine, and the .gs reader changes.
+
+## Batch 7 - build fix
+- Source checked against the real MinGW-w64 headers (newest and v11.0.1 = the one in Ubuntu 24.04's `gcc-mingw-w64`) for **x86 and x64** with 0 errors; every symbol the program imports exists in the linked Windows libraries; icon resource compiles; no large stack frames.
+- `.github/workflows/build.yml` rewritten (see *Build the .exe on GitHub*): runs on every branch, builds from wherever the source is, falls back instead of stopping, validates the exes and runs a Wine start-up test.
+- Removed the old Viewer-exe workflow copy (`FilesViewer_*.exe` no longer exists; the viewer is built into the main exe).
+
+## Batch 8 - fast folder opening, About panel
+- **Folders open instantly.** The slowdown came from the navigation tree: every time a folder was opened it re-scanned folders (to draw the expand arrows) *inside the paint routine*, which blocks for seconds on Wine / Android storage. Now: scan results are cached (60 s, cleared by Refresh / F5), nothing is re-scanned when you move inside already-open tree levels, the tree work per redraw is limited to about 40 ms (remaining arrows fill in a moment later), folder reads skip 8.3 short names (big speed-up on Wine), name sorting uses a built-in natural compare (Wine's StrCmpLogicalW is slow), and custom icons no longer hit the file system on every redraw.
+- **About / support panel** rewritten with the Files and DeskMon text and links; it opens on first run and **every 15 days** (also via Menu > About). Buttons: *Support Files on GitHub*, *DeskMon on GitHub*, *Close*.
+- `app.rc` now also carries the file properties (product name, company "Monty", description).
 
 ## Optional helpers
 - RAR, 7z, bz2, xz etc.: place `7z.exe` (7-Zip) next to the app or install it. Creating RAR needs `rar.exe`.
