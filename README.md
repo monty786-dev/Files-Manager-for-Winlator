@@ -139,6 +139,13 @@ Not tested on real Windows / Wine (syntax-checked only): the icon library window
 - **About / support panel** rewritten with the Files and DeskMon text and links; it opens on first run and **every 15 days** (also via Menu > About). Buttons: *Support Files on GitHub*, *DeskMon on GitHub*, *Close*.
 - `app.rc` now also carries the file properties (product name, company "Monty", description).
 
+## Batch 9 - instant folders (old-version speed), nav pane, previews
+- **Folder opening matches the old fast version.** The navigation tree no longer scans anything while it is drawn: closed folders always show an arrow (like the original) and the arrow is corrected later from what is already known. Only the open tree levels are listed, and those lists are filled for free from the folder you just opened (cached 60 s, F5 / Refresh clears).
+- **Navigation pane:** *Recent* is collapsed by default (remembered when you change it); default order puts *Quick access/Starred* and *Favorites/Bookmarks* directly above *This PC / Devices*. A saved custom order is kept.
+- **Video preview:** it no longer seeks back to the start after the first frame (that blanked the picture on Wine); it stays on the frame it is showing. If nothing is decoded within ~2.5 s the black box is replaced by a card with a clear message (sound/Open still work).
+- **Music preview:** shows a music-note icon tile with the file name and length in the preview panel.
+- **Orientation:** JPEG photos that are stored sideways (EXIF Orientation) are turned upright in the preview, thumbnails, custom icons and images inside documents.
+
 ## Optional helpers
 - RAR, 7z, bz2, xz etc.: place `7z.exe` (7-Zip) next to the app or install it. Creating RAR needs `rar.exe`.
 - ZIP, TAR, TAR.GZ, GZ, ISO extract and ZIP/TAR/TGZ compress are built in.
