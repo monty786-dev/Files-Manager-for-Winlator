@@ -10,14 +10,14 @@ A native Win32/GDI file manager for Winlator / Wine. One C file, no runtime need
 ## Build the .exe on GitHub (no PC tools needed)
 1. Create a new GitHub repository (any branch name is fine).
 2. Upload the files so they sit **at the top level of the repository** (not inside an extra folder):
-   `winshell_fm.c`, `app.rc`, `app.ico`, `Makefile`, `.gitignore` and `.github/workflows/build.yml`.
+   `winshell_fm.c`, `app.rc`, `app.ico`, `setup.c`, `setup.rc`, `Makefile`, `.gitignore` and `.github/workflows/build.yml`.
    - GitHub only runs workflows from `.github/workflows/` at the repository top level. If you upload the
      whole `winshell-fm` folder, the files end up in `winshell-fm/.github/...` and **nothing is built**.
    - On a phone the hidden `.github` folder may not show up. Use **Add file > Create new file**, type the
      name `.github/workflows/build.yml` and paste the content of the `build.yml` that comes next to the zip.
 3. Open the **Actions** tab > **Build WinShellFM** > **Run workflow** (it also runs on every push).
 4. When it is green, open the run > **Artifacts** > download **WinShellFM**
-   (contains `WinShellFM_x86.exe`, `WinShellFM_x64.exe` and the build logs).
+   (contains `WinShellFM_x86.exe`, `WinShellFM_x64.exe`, the installers `WinShellFM_Setup_x86.exe` / `WinShellFM_Setup_x64.exe` and the build logs).
 5. If it is red: open the run page. The **Compiler errors** box shows the first errors and the step that failed
    is marked with a red cross. Copy that text (or `build_x86.log` from the artifact) and send it for a fix.
 6. Release build: push a tag such as `v1.0`; the exes are attached to the Release.
@@ -151,16 +151,47 @@ Not tested on real Windows / Wine (syntax-checked only): the icon library window
 - **The navigation tree no longer scans folders by itself.** The only folder that is listed is the one you open; the tree reuses that listing. Folders above it (the path) are drawn from the address, with no disk access. A folder is scanned for the tree only when you click its arrow, and that list is kept until you press Refresh (the old 60-second re-scan is gone).
 - Nothing was removed: tree, arrows, favourites, previews and Properties all still work.
 
+## Batch 11 - archives as folders, preview rules, icons, parallel jobs, video engine, Setup installer
+
+**Honest status:** everything below compiles with the MinGW-w64 headers (syntax / type check on x86 and x64) and the pixel conversion of the new video engine was unit-tested on Linux. It has **not been run on Windows, Wine or Winlator** by the author - the GitHub workflow now also runs a silent install / uninstall of the Setup under Wine and writes the result on the run summary page. Please test and send what does not work.
+
+1. **Archives open like folders.** Right-click an archive > *Open as folder (browse the archive)* (also *Browse archive* on the ribbon *Share* tab). All its folders and files are listed; double-click goes into a folder, a file is extracted to a temporary folder and opened, *Up* / Backspace leaves the archive, the address bar shows `archive.zip > folder`. Archives are read-only there (copy-out = Extract; anything that would change the archive is blocked with a message). *Settings > Archives & Games*: **Double-click on an archive opens it like a folder** (default off = it opens with its program; the right-click entry is always there).
+2. **Preview rules (Settings > Preview).**
+   - *Same panel size for every file type* (default **on**): the panel keeps one width; off = each type uses the size you choose per type.
+   - *Files larger than N MB show only the icon and properties* (default 40 MB, changeable; videos and audio are exempt because they stream) - a **Load preview** button in the panel shows it anyway.
+   - *Preview these file types* - eight on/off switches: text/code, pictures, video & audio, PDF, Word, Excel, PowerPoint, archives. A type that is off shows just its icon and properties.
+3. **Any icon, any colour.** *Layout editor > Icons*: click any button (toolbar, command strip, ribbon, navigation pane, window buttons, preview buttons), **choose an image** (png / jpg / bmp / gif / webp / ico / an exe) and/or **recolour that button separately** (the whole icon is repainted in the chosen colour, its shape is kept). *Recolour ALL buttons* and *Reset* are there too.
+4. **Several operations at once.** Copy, move, delete, extract and compress jobs now run **in parallel** (default 4 at once, *Settings > Performance > Operations*, 1-8). Each job has its **own progress panel with its own Cancel button** (panels stack above the status bar), the status bar shows "N operations running", name conflicts are asked one at a time, and closing the app asks once and cancels everything. Winlator backup/restore stays one-at-a-time (they share a work file). Two jobs working on the *same* files is your responsibility, as in any file manager.
+5. **Setup installer** - see below.
+6. **Video preview** has a new engine (see below).
+7. **Folder tab bar always visible** (default **on**; *Settings > Appearance > Always show the folder tab bar*). Off = only with two or more tabs, as before.
+8. **Icons / tiles spacing and list-view dragging.** *Settings > View & Files*: *Space on the left of (and above) the file list* and *Space between files and folders* (px, adjustable, applied to icons and tiles views). In **list (details) view dragging files no longer moves/copies them**: dragging over files and folders **selects** them (rubber band). *Also drag to move / copy in list view* switches the old behaviour back on.
+9. **Your own ribbon and command strip.** *Layout editor > Command strip / ribbon*: pick a ribbon tab, then **move, remove or add** any command (every ribbon / menu command is available), and put any feature as a free **launcher button** anywhere in the toolbar, strip or layout (the existing launcher buttons accept `cmd:<id>` for built-in features). Long strips scroll with the mouse wheel. *Reset* restores the default.
+
+### Setup installer (item 5)
+`WinShellFM_Setup_x86.exe` and `WinShellFM_Setup_x64.exe` (artifacts of the workflow) are normal wizard installers - each contains both program builds and installs the one that fits the system (or the one you choose):
+- pages: Welcome > Folder (default `C:\Program Files\Files (Winlator Wine)`, Browse, version Automatic / 32-bit / 64-bit) > Options > Ready > Installing > Finish (*Start Files now*);
+- options: **Start menu / Programs shortcut**, **Wine desktop shortcut**, **Programs list entry** (so it can be uninstalled); an earlier install is found and updated, settings are kept;
+- `Uninstall.exe` is written next to the program: it removes the program, the shortcuts and the Programs list entry, and (if you untick *Keep my settings*) the settings folder `%ProgramData%\WinShell`;
+- silent: `Setup.exe /S [/D=C:\Folder] [/ARCH=32|64] [/NODESKTOP] [/NOSTART] [/NOREG]`, `Uninstall.exe /S [/PURGE]`.
+Use the x64 Setup in a 64-bit-only container, the x86 Setup otherwise. Locally: `make setup`.
+
+### Video engine (item 6)
+The old preview let MCI/DirectShow draw into its own window - on many Wine/Winlator setups that window stays black even though the file "plays". The new default engine ("frames") does not use a renderer window at all: **Media Foundation decodes the pictures, Files paints every frame itself, sound goes through waveOut**, seek bar / play / pause / ±10 s / full screen work as before. The first frame is shown immediately (paused), so a decoded picture can never be a black box.
+- *Settings > Preview > Video picture engine*: **Automatic** (own picture first; if Media Foundation cannot decode the file, the old window engine is tried), *Own picture only*, *Video window only (old engine)*. If a video appears upside down, turn on *Flip the video picture upside down*.
+- It needs the same thing every Wine video needs: a decoder behind Media Foundation (Wine's GStreamer plug-ins). If your container has none, the preview says so in plain words (e.g. "No video decoder for this file in this Wine / Winlator container") instead of a black box, and Open starts an external player.
+- Limits: sound is played for stereo/mono 16-bit output only (surround files show the picture without sound); audio files still use MCI.
+
 ## Optional helpers
 - RAR, 7z, bz2, xz etc.: place `7z.exe` (7-Zip) next to the app or install it. Creating RAR needs `rar.exe`.
 - ZIP, TAR, TAR.GZ, GZ, ISO extract and ZIP/TAR/TGZ compress are built in.
 
 ## Known limitations
 - Not compile-tested on real Windows/MinGW by the author; if the Action fails, send the error summary.
-- Video preview needs working Wine media codecs; if it stays black use the external player button.
+- Video preview needs a working decoder in the container (Wine GStreamer / Media Foundation); without one you get a clear message, not a picture. If it stays black switch *Settings > Preview > Video picture engine*.
 - PDF preview is text only (no page rendering; scanned/encrypted PDFs show an error).
 - Legacy .doc/.xls/.ppt are not previewed (docx/xlsx/pptx only).
-- Video uses Windows MCI; codecs depend on your Wine/Winlator build. Video thumbnails are an icon with a play badge.
+- Video thumbnails are an icon with a play badge. The "frames" engine plays surround files without sound; MCI is only used for audio files and as the automatic fallback.
 - Free layout editor: elements keep their normal painting; stacking is per group (menu tabs+strip, toolbar, tabs, navigation, list, preview, status), so a button over the file list needs its group brought to front. Items inside a moved band follow it but do not scale with it. Mouse clicks on overlapping areas go to the first control the app tests. Older note: toolbar buttons, bars and extra buttons move/resize freely; the navigation pane docks left/right, the preview panel right/left/bottom and the three top bars reorder - but the file list itself and the window caption/menu tabs cannot be moved, and nothing floats freely (no overlapping panels).
 - Winlator backup/restore reads files of the `.wcb` one at a time into memory: a single file bigger than ~700 MB (32-bit) may be skipped and is reported. The paths `Z:\home\xuser-N` were not tested on a real Winlator.
 - Defaults-off only applies to a new settings file.
