@@ -1,6 +1,6 @@
 name: Build WinShellFM
 
-# Builds WinShellFM_x86.exe and WinShellFM_x64.exe with MinGW-w64 and checks them.
+# Builds WinShellFM_x86.exe / WinShellFM_x64.exe and the Setup installers (WinShellFM_Setup_x86.exe / _x64.exe) with MinGW-w64 and checks them.
 # Runs on every push (any branch), every pull request, every tag and by hand
 # (Actions tab > Build WinShellFM > Run workflow).
 
@@ -86,14 +86,43 @@ jobs:
           ls -l "$OUTDIR"
           exit $RC
 
+      - name: Build the Setup installers (x86 and x64)
+        shell: bash
+        run: |
+          set -u -o pipefail
+          cd "$BUILD_DIR"
+          OUTDIR="$GITHUB_WORKSPACE/out"
+          if [ ! -f setup.c ] || [ ! -f setup.rc ]; then
+            echo "::warning::setup.c / setup.rc not found next to winshell_fm.c - the Setup installers are not built."
+            exit 0
+          fi
+          # both application builds are stored inside every Setup program
+          cp "$OUTDIR/WinShellFM_x86.exe" payload_x86.exe
+          cp "$OUTDIR/WinShellFM_x64.exe" payload_x64.exe
+          FLAGS="-std=gnu11 -w -Wno-error=incompatible-pointer-types -Wno-error=int-conversion -Wno-error=implicit-function-declaration -municode -mwindows"
+          LIBS="-lgdi32 -luser32 -lshell32 -lcomdlg32 -lcomctl32 -lole32 -luuid -lshlwapi -ladvapi32"
+          RC=0
+          for PA in "i686-w64-mingw32 x86" "x86_64-w64-mingw32 x64"; do
+            set -- $PA; P="$1"; A="$2"; LOG="$OUTDIR/setup_$A.log"; EXE="$OUTDIR/WinShellFM_Setup_$A.exe"; : > "$LOG"
+            "$P-windres" setup.rc -O coff -o "setup_$A.o" 2>&1 | tee -a "$LOG"
+            if [ ! -s "setup_$A.o" ]; then echo "::error::Setup $A: resources failed to compile" | tee -a "$LOG"; RC=1; continue; fi
+            if "$P-gcc" -O2 -static -s $FLAGS setup.c "setup_$A.o" -o "$EXE" $LIBS 2>&1 | tee -a "$LOG" && [ -s "$EXE" ]; then
+              echo "Setup $A built: $(stat -c %s "$EXE") bytes" | tee -a "$LOG"
+            else
+              echo "::error::Setup $A build failed - see out/setup_$A.log"; RC=1
+            fi
+          done
+          rm -f payload_x86.exe payload_x64.exe
+          exit $RC
+
       - name: Check the programs (type, window subsystem, DLL imports)
         shell: bash
         run: |
           cd out
           FAIL=0
-          for A in x86 x64; do
-            EXE="WinShellFM_$A.exe"
-            [ -f "$EXE" ] || { echo "::error::$EXE missing"; FAIL=1; continue; }
+          for N in WinShellFM_x86 WinShellFM_x64 WinShellFM_Setup_x86 WinShellFM_Setup_x64; do
+            A=${N##*_}; EXE="$N.exe"
+            if [ ! -f "$EXE" ]; then case "$N" in *Setup*) echo "::warning::$EXE was not built"; continue;; *) echo "::error::$EXE missing"; FAIL=1; continue;; esac; fi
             P=i686-w64-mingw32; [ "$A" = x64 ] && P=x86_64-w64-mingw32
             echo "---- $EXE ($(stat -c %s "$EXE") bytes)"
             file "$EXE"
@@ -126,13 +155,34 @@ jobs:
           echo "wine exit code: $RC"; tail -n 30 out/wine_x64.log || true
           exit 0
 
+      - name: Setup test under Wine (silent install, check files and shortcut, uninstall)
+        continue-on-error: true
+        shell: bash
+        run: |
+          WINE=$(command -v wine || command -v wine64 || echo /usr/lib/wine/wine64)
+          export WINEPREFIX="$RUNNER_TEMP/wp" WINEDEBUG="err+all,fixme-all" WINEDLLOVERRIDES="mscoree,mshtml="
+          set +e
+          {
+            echo '### Setup test (Wine, x64 setup)'
+            if [ ! -f out/WinShellFM_Setup_x64.exe ]; then echo 'Setup was not built - skipped.'; exit 0; fi
+            timeout 90 xvfb-run -a "$WINE" out/WinShellFM_Setup_x64.exe /S '/D=C:\FilesSetupTest' > out/wine_setup.log 2>&1; echo "install exit code: $?"
+            DR="$WINEPREFIX/drive_c/FilesSetupTest"
+            for F in WinShellFM.exe Uninstall.exe install.log; do [ -f "$DR/$F" ] && echo "- $F installed" || echo "- **$F MISSING**"; done
+            LNK=$(find "$WINEPREFIX/drive_c" -iname 'Files (Winlator Wine).lnk' 2>/dev/null | head -n 3); echo "- shortcuts: ${LNK:-none found}"
+            timeout 90 xvfb-run -a "$WINE" "C:\\FilesSetupTest\\Uninstall.exe" /S >> out/wine_setup.log 2>&1; echo "uninstall exit code: $?"
+            sleep 6
+            [ -f "$DR/WinShellFM.exe" ] && echo '- **WinShellFM.exe still present after uninstall**' || echo '- uninstall removed the program'
+            echo '```'; tail -n 15 out/wine_setup.log; echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+
       - name: Put compiler errors on the run summary page
         if: failure()
         shell: bash
         run: |
           echo '### Compiler errors' >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
-          (grep -h -m 60 -B2 -A4 -E "error|undefined reference|cannot find" out/build_x86.log out/build_x64.log 2>/dev/null || echo "no compiler log found - see the first failed step") >> "$GITHUB_STEP_SUMMARY"
+          (grep -h -m 60 -B2 -A4 -E "error|undefined reference|cannot find" out/build_x86.log out/build_x64.log out/setup_x86.log out/setup_x64.log 2>/dev/null || echo "no compiler log found - see the first failed step") >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the programs and logs
@@ -144,9 +194,14 @@ jobs:
           path: |
             out/WinShellFM_x86.exe
             out/WinShellFM_x64.exe
+            out/WinShellFM_Setup_x86.exe
+            out/WinShellFM_Setup_x64.exe
             out/build_x86.log
             out/build_x64.log
+            out/setup_x86.log
+            out/setup_x64.log
             out/wine_x64.log
+            out/wine_setup.log
 
       - name: Attach to a GitHub Release (only when you push a tag like v1.0)
         if: startsWith(github.ref, 'refs/tags/v')
@@ -155,3 +210,5 @@ jobs:
           files: |
             out/WinShellFM_x86.exe
             out/WinShellFM_x64.exe
+            out/WinShellFM_Setup_x86.exe
+            out/WinShellFM_Setup_x64.exe
