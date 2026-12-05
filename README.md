@@ -182,6 +182,38 @@ The old preview let MCI/DirectShow draw into its own window - on many Wine/Winla
 - It needs the same thing every Wine video needs: a decoder behind Media Foundation (Wine's GStreamer plug-ins). If your container has none, the preview says so in plain words (e.g. "No video decoder for this file in this Wine / Winlator container") instead of a black box, and Open starts an external player.
 - Limits: sound is played for stereo/mono 16-bit output only (surround files show the picture without sound); audio files still use MCI.
 
+## Batch 12 - part 1 (interface): panes, archive tabs, file dialog, 7-Zip / WinRAR everywhere
+**Honest status:** everything below compiles cleanly against the real MinGW-w64 headers (x86 and x64), and the archive rewrite and pane geometry were
+tested with small Linux programs. Nothing could be run on Windows / Wine from the build machine, so these screens are **untested visually** - please try
+them and send what looks wrong. The document previewer upgrade (Office old/new, charts, pictures, PDF, column drag) is part 2.
+
+1. **Developer picture** (About > Author): put `Author.png` anywhere in the repository (any folder, any capitals) and run the build: the workflow finds it
+   and builds it into the exe. Click the picture to see it in full size. Without the file the About window shows a monogram (a copy of `Author.png`
+   next to the exe or in the settings folder is also used).
+2. **Right-click a command-strip button, a free toolbar button or a toolbar / navigation button**: *Change icon (any image)*, *Recolour icon*, *Reset icon and colour*;
+   command-strip and free buttons also have *Move to* / *Copy to* any ribbon tab or the toolbar (the strip adapts by itself), *Move left / right*, *Remove*,
+   and a shortcut to the layout editor. Changed icons are kept in the settings (and in the `.fmb` backup).
+3. **Search shows matching history while you type** (pinned searches first); click one to run it.
+4. **Browse archive in a new tab**: right-click an archive > Extract menu > *Browse archive in a new tab*. The archive opens as a folder tab: select
+   files and folders, then **Extract / Copy / Move** to a folder (Move takes them out of the archive again: ZIP is rewritten by the built-in code, 7z by
+   7-Zip, RAR by WinRAR; tar / gz / iso can only be copied and say so).
+5. **Extract window browses like WinRAR / 7-Zip**: all folders and files of the archive are listed (name, size, packed, date); open folders, tick what to extract.
+6. **Up to 4 file lists side by side**: every folder tab has a **pin button beside its close button**. A pinned tab is shown as a second / third / fourth
+   file list inside the main area (automatic layout, side by side, stacked or grid - *View > Pane layout*). **F6** moves between lists, *Copy / Move to other
+   pane*, *Swap panes*, *Close side panes*. The panes are remembered with the session. (No draggable dividers yet.)
+7. **Layout editor fixed**: elements no longer disappear after clicks (override slots were being used up), the tool panel stays on screen in small windows,
+   drags are kept inside the window, **Ctrl+Z / Ctrl+Y** undo / redo, the panel buttons wrap.
+8. **Built-in Open / Save / Choose-folder dialog** in the app's theme: places (Desktop, Documents, Downloads, favourites, recent folders, drives),
+   breadcrumb bar, back / up, file-type filter, file-name box (type a path, a name or `*.png`), multi-select, *New folder*, overwrite question.
+   Used for every file chooser in the app. *Settings > General > Use the Windows system dialogs* switches back to the system ones.
+9. **7-Zip / WinRAR for everything** (*Settings > Archives & Games*):
+   - *Use 7-Zip for all extracting and compressing* (existing) and the new *Use WinRAR for all extracting and for .zip / .rar compressing* (tried first);
+     choose the exe by hand if it is not found (7zFM.exe uses the console 7z.exe beside it).
+   - *Also use the 7-Zip / WinRAR above for game saves (.gs), app backups (.fmb) and Winlator container backups (.wcb)* (optional, off by default):
+     backups and restores are done by the program. Every package made this way is **re-opened with the built-in reader and checked** before it replaces
+     anything; if the program cannot do it, the built-in writer / reader is used automatically. The packages stay normal zip files.
+     Note: 7-Zip and WinRAR follow links inside a container; `dosdevices` is excluded, but the built-in writer is the safer choice for Winlator containers.
+
 ## Optional helpers
 - RAR, 7z, bz2, xz etc.: place `7z.exe` (7-Zip) next to the app or install it. Creating RAR needs `rar.exe`.
 - ZIP, TAR, TAR.GZ, GZ, ISO extract and ZIP/TAR/TGZ compress are built in.
