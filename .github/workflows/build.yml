@@ -35,6 +35,15 @@ jobs:
           echo "Source folder: $DIR"
           echo "BUILD_DIR=$DIR" >> "$GITHUB_ENV"
           ls -l "$DIR"
+          # the developer picture (About > click for full size): Author.png anywhere in the repository is built into the exe
+          AUT=$(find . -type f -iname 'author.png' -not -path './.git/*' | head -n 1)
+          if [ -n "$AUT" ]; then
+            [ "$(readlink -f "$AUT")" = "$(readlink -f "$DIR/Author.png")" ] || cp "$AUT" "$DIR/Author.png"
+            echo "Author picture: $AUT"
+            echo "AUTHOR_DEF=-DHAVE_AUTHOR" >> "$GITHUB_ENV"
+          else
+            echo "::notice::Author.png was not found in the repository - the About window shows a monogram until you add it (then re-run the build)."
+          fi
           if [ ! -f "$DIR/app.rc" ] || [ ! -f "$DIR/app.ico" ]; then
             echo "::warning::app.rc / app.ico not found next to winshell_fm.c - the exe will be built without its icon."
           fi
@@ -61,7 +70,7 @@ jobs:
             : > "$LOG"
             RES=""
             if [ -f app.rc ] && [ -f app.ico ]; then
-              if "$P-windres" app.rc -O coff -o "app_$A.o" 2>&1 | tee -a "$LOG" && [ -s "app_$A.o" ]; then
+              if "$P-windres" ${AUTHOR_DEF:-} app.rc -O coff -o "app_$A.o" 2>&1 | tee -a "$LOG" && [ -s "app_$A.o" ]; then
                 RES="app_$A.o"
               else
                 echo "::warning::$A: icon resource failed to compile, building without icon" | tee -a "$LOG"
